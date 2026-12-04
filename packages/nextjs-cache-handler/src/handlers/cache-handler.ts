@@ -794,7 +794,8 @@ export class CacheHandler implements NextCacheHandler {
     let value = incrementalCacheValue;
 
     switch (value?.kind) {
-      case "APP_PAGE": {
+      case "APP_PAGE":
+      case "APP_ROUTE": {
         cacheHandlerValueTags = getTagsFromHeaders(value.headers ?? {});
         break;
       }

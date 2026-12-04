@@ -53,7 +53,7 @@ Caching only takes effect in Next.js **production** builds — to exercise the e
 - Debug logging throughout is gated on `NEXT_PRIVATE_DEBUG_CACHE` being set (any value) — the `#debug` static flag.
 - Special-cases Pages Router routes with `fallback: false` (read from `prerender-manifest.json`) by falling back to reading pre-rendered HTML/JSON directly off disk during `PHASE_PRODUCTION_BUILD`, then seeding the cache handlers from that.
 - `FETCH`-kind and (fallback-false) `APP_PAGE`-kind entries are additionally mirrored to the filesystem during `PHASE_PRODUCTION_BUILD` for build-time compatibility.
-- Tag derivation differs by `value.kind`: `APP_PAGE` tags come from response headers (`getTagsFromHeaders`), `PAGES` tags get an implicit path tag appended (`getImplicitPathTag`); `FETCH`/others use the tags passed in context as-is.
+- Tag derivation differs by `value.kind`: `APP_PAGE` and `APP_ROUTE` tags come from response headers (`getTagsFromHeaders`), `PAGES` tags get an implicit path tag appended (`getImplicitPathTag`); `FETCH`/others use the tags passed in context as-is.
 
 ### Handlers (`src/handlers/*`)
 
