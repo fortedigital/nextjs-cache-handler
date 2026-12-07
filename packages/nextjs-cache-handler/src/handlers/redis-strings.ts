@@ -53,11 +53,10 @@ export default function createHandler({
 }: CreateRedisStringsHandlerOptions<
   RedisClientType | RedisClusterCacheAdapter
 >): Handler {
-  const client =
-    "withAbortSignal" in innerClient &&
-    typeof innerClient.withAbortSignal === "function"
-      ? innerClient
-      : withAbortSignalProxy(innerClient);
+  const client = withAbortSignalProxy(innerClient);
+  // `timeoutMs: 0` disables the timeout.
+  const timeout = () =>
+    timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined;
   const revalidatedTagsKey = keyPrefix + REVALIDATED_TAGS_KEY;
 
   function assertClientIsReady(): void {
@@ -73,7 +72,7 @@ export default function createHandler({
 
     if (isImplicitTag(tag)) {
       await client
-        .withAbortSignal(AbortSignal.timeout(timeoutMs))
+        .withAbortSignal(timeout())
         .hSet(revalidatedTagsKey, tag, Date.now());
     }
 
@@ -84,11 +83,9 @@ export default function createHandler({
     const hScanOptions = { COUNT: revalidateTagQuerySize };
 
     do {
-      const remoteTagsPortion = await client.hScan(
-        keyPrefix + sharedTagsKey,
-        cursor,
-        hScanOptions,
-      );
+      const remoteTagsPortion = await client
+        .withAbortSignal(timeout())
+        .hScan(keyPrefix + sharedTagsKey, cursor, hScanOptions);
 
       for (const { field, value } of remoteTagsPortion.entries) {
         tagsMap.set(field, JSON.parse(value));
@@ -112,15 +109,15 @@ export default function createHandler({
     }
 
     const deleteKeysOperation = client
-      .withAbortSignal(AbortSignal.timeout(timeoutMs))
+      .withAbortSignal(timeout())
       .unlink(keysToDelete);
 
     const updateTagsOperation = client
-      .withAbortSignal(AbortSignal.timeout(timeoutMs))
+      .withAbortSignal(timeout())
       .hDel(keyPrefix + sharedTagsKey, tagsToDelete);
 
     const updateTtlOperation = client
-      .withAbortSignal(AbortSignal.timeout(timeoutMs))
+      .withAbortSignal(timeout())
       .hDel(keyPrefix + sharedTagsTtlKey, tagsToDelete);
 
     await Promise.all([
@@ -141,7 +138,7 @@ export default function createHandler({
 
     do {
       const remoteTagsPortion = await client
-        .withAbortSignal(AbortSignal.timeout(timeoutMs))
+        .withAbortSignal(timeout())
         .hScan(keyPrefix + sharedTagsTtlKey, cursor, hScanOptions);
 
       for (const { field, value } of remoteTagsPortion.entries) {
@@ -166,15 +163,15 @@ export default function createHandler({
     }
 
     const deleteKeysOperation = client
-      .withAbortSignal(AbortSignal.timeout(timeoutMs))
+      .withAbortSignal(timeout())
       .unlink(keysToDelete);
 
     const updateTtlOperation = client
-      .withAbortSignal(AbortSignal.timeout(timeoutMs))
+      .withAbortSignal(timeout())
       .hDel(keyPrefix + sharedTagsTtlKey, tagsAndTtlToDelete);
 
     const updateTagsOperation = client
-      .withAbortSignal(AbortSignal.timeout(timeoutMs))
+      .withAbortSignal(timeout())
       .hDel(keyPrefix + sharedTagsKey, tagsAndTtlToDelete);
 
     await Promise.all([
@@ -190,7 +187,7 @@ export default function createHandler({
       assertClientIsReady();
 
       const result = await client
-        .withAbortSignal(AbortSignal.timeout(timeoutMs))
+        .withAbortSignal(timeout())
         .get(keyPrefix + key);
 
       if (!result) {
@@ -206,12 +203,12 @@ export default function createHandler({
       convertStringsToBuffers(cacheValue);
 
       const sharedTagKeyExists = await client
-        .withAbortSignal(AbortSignal.timeout(timeoutMs))
+        .withAbortSignal(timeout())
         .hExists(keyPrefix + sharedTagsKey, key);
 
       if (!sharedTagKeyExists) {
         await client
-          .withAbortSignal(AbortSignal.timeout(timeoutMs))
+          .withAbortSignal(timeout())
           .unlink(keyPrefix + key);
 
         return null;
@@ -224,7 +221,7 @@ export default function createHandler({
       }
 
       const revalidationTimes = await client
-        .withAbortSignal(AbortSignal.timeout(timeoutMs))
+        .withAbortSignal(timeout())
         .hmGet(revalidatedTagsKey, Array.from(combinedTags));
 
       for (const timeString of revalidationTimes) {
@@ -233,7 +230,7 @@ export default function createHandler({
           Number.parseInt(timeString, 10) > cacheValue.lastModified
         ) {
           await client
-            .withAbortSignal(AbortSignal.timeout(timeoutMs))
+            .withAbortSignal(timeout())
             .unlink(keyPrefix + key);
 
           return null;
@@ -264,7 +261,7 @@ export default function createHandler({
       });
 
       const setTagsOperation = client
-        .withAbortSignal(AbortSignal.timeout(timeoutMs))
+        .withAbortSignal(timeout())
         .hSet(
           keyPrefix + sharedTagsKey,
           key,
@@ -273,7 +270,7 @@ export default function createHandler({
 
       const setSharedTtlOperation = lifespan
         ? client
-            .withAbortSignal(AbortSignal.timeout(timeoutMs))
+            .withAbortSignal(timeout())
             .hSet(keyPrefix + sharedTagsTtlKey, key, lifespan.expireAt)
         : undefined;
 
@@ -291,7 +288,7 @@ export default function createHandler({
               : undefined;
 
           setOperation = client
-            .withAbortSignal(AbortSignal.timeout(timeoutMs))
+            .withAbortSignal(timeout())
             .set(keyPrefix + key, serializedValue, setOptions);
           break;
         }
@@ -299,12 +296,12 @@ export default function createHandler({
           const setOptions = ctx?.setOnlyIfNotExists ? { NX: true } : undefined;
 
           setOperation = client
-            .withAbortSignal(AbortSignal.timeout(timeoutMs))
+            .withAbortSignal(timeout())
             .set(keyPrefix + key, serializedValue, setOptions);
 
           expireOperation = lifespan
             ? client
-                .withAbortSignal(AbortSignal.timeout(timeoutMs))
+                .withAbortSignal(timeout())
                 .expireAt(keyPrefix + key, lifespan.expireAt)
             : undefined;
           break;
@@ -334,7 +331,7 @@ export default function createHandler({
        */
       if (isImplicitTag(tag)) {
         await client
-          .withAbortSignal(AbortSignal.timeout(timeoutMs))
+          .withAbortSignal(timeout())
           .hSet(revalidatedTagsKey, tag, Date.now());
       }
 
@@ -342,15 +339,15 @@ export default function createHandler({
     },
     async delete(key) {
       await client
-        .withAbortSignal(AbortSignal.timeout(timeoutMs))
+        .withAbortSignal(timeout())
         .unlink(keyPrefix + key);
 
       await Promise.all([
         client
-          .withAbortSignal(AbortSignal.timeout(timeoutMs))
+          .withAbortSignal(timeout())
           .hDel(keyPrefix + sharedTagsKey, key),
         client
-          .withAbortSignal(AbortSignal.timeout(timeoutMs))
+          .withAbortSignal(timeout())
           .hDel(keyPrefix + sharedTagsTtlKey, key),
       ]);
     },

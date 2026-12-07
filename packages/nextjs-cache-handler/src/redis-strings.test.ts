@@ -64,11 +64,46 @@ describe("redis-strings abort signals", () => {
     );
     controller.abort();
 
-    await expect(operation).rejects.toThrow("Native command aborted");
+    await expect(operation).rejects.toThrow();
 
     expect(withAbortSignal).toHaveBeenCalledWith(expect.any(AbortSignal));
     expect(commandWasCancelled).toBe(true);
     expect(client.unlink).not.toHaveBeenCalled();
+  });
+
+  it("rejects on timeout when a native command never settles", async () => {
+    // A command already written to a socket that never answers (a paused or
+    // hung Redis) is not cancelled by the native signal.
+    const controller = useControlledTimeoutSignal();
+    const unlink = jest.fn(() => new Promise<number>(() => undefined));
+    const client = {
+      isReady: true,
+      withAbortSignal: jest.fn(() => ({ unlink })),
+    } as unknown as RedisClientType;
+
+    const operation = createHandler({ client, timeoutMs: 1 }).delete!(
+      "cache-key",
+    );
+    controller.abort();
+
+    await expect(operation).rejects.toThrow("Operation aborted");
+    expect(unlink).toHaveBeenCalledWith("cache-key");
+  });
+
+  it("does not bound commands when timeoutMs is 0", async () => {
+    const timeout = jest.spyOn(AbortSignal, "timeout");
+    const unlink = jest.fn().mockResolvedValue(1);
+    const hDel = jest.fn().mockResolvedValue(1);
+    const client = {
+      isReady: true,
+      unlink,
+      hDel,
+    } as unknown as RedisClientType;
+
+    await createHandler({ client, timeoutMs: 0 }).delete!("cache-key");
+
+    expect(timeout).not.toHaveBeenCalled();
+    expect(unlink).toHaveBeenCalledWith("cache-key");
   });
 
   it("routes serialized set payloads through the native abort client", async () => {
