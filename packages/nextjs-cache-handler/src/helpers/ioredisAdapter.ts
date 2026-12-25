@@ -102,7 +102,8 @@ export function ioredisAdapter(client: Redis): RedisClientType {
             ...args: (string | number)[]
           ) => Promise<string | null>;
 
-          return setFn(key, value, ...extraArgs);
+          // ioredis commands rely on `this`, so keep the client as the receiver.
+          return setFn.call(target, key, value, ...extraArgs);
         };
       }
 
